@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { SeedScreen } from "./seed-screen";
 import { BlueprintInput } from "./blueprint-input";
 
 type Tab = { id: string; title: string };
-export type Project = Tab & { blueprint: string; current_milestone: number; current_screen: string };
+export type Project = Tab & { blueprint: string; seedContent?: string | null; current_milestone: number; current_screen: string };
 
 export function ProjectTabs() {
   const [tabs, setTabs] = useState<Tab[]>([]);
@@ -78,13 +79,14 @@ export function ProjectTabs() {
           <h3 className="text-2xl font-semibold">{project.title}</h3>
           <p className="text-sm text-slate-600">Milestone {project.current_milestone} · Screen: {project.current_screen}</p>
           <p className="whitespace-pre-wrap text-slate-700">{summary.slice(0, 320).join("")}{summary.length > 320 && "…"}</p>
-          {project.current_screen === "seed" && (
-            <p className="rounded-xl bg-blue-50 p-4 text-sm font-medium text-blue-900">Seed Contract ready to generate in Milestone #4</p>
+          {project.current_milestone === 0 && project.current_screen === "seed" && (
+            <SeedScreen key={project.id} projectId={project.id} initialContent={project.seedContent} />
           )}
         </article>
       ) : (
         <BlueprintInput onCreate={created => {
           setTabs(previous => [{ id: created.id, title: created.title }, ...previous]);
+          setLoading(true);
           setProject(created);
           setActive(created.id);
           if (bar.current) bar.current.scrollLeft = 0;

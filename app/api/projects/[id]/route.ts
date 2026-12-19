@@ -13,7 +13,12 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       .select("id,title,blueprint,current_milestone,current_screen,created_at,updated_at")
       .eq("user_id", user.id).eq("id", id).maybeSingle();
     if (error) return apiError(500, "FETCH_FAILED");
-    return data ? apiSuccess(data) : apiError(404, "PROJECT_NOT_FOUND");
+    if (!data) return apiError(404, "PROJECT_NOT_FOUND");
+    if (data.current_milestone !== 0 || data.current_screen !== "seed") return apiSuccess(data);
+    const { data: seed, error: seedError } = await db.from("prompts").select("content")
+      .eq("project_id", data.id).eq("user_id", user.id).eq("milestone", 0).maybeSingle();
+    if (seedError) return apiError(500, "SEED_READ_FAILED");
+    return apiSuccess({ ...data, seedContent: seed?.content ?? null });
   } catch {
     return apiError(500, "FETCH_FAILED");
   }
