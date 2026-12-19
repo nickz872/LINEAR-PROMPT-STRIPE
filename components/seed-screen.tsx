@@ -107,12 +107,15 @@ export function SeedScreen({ title, children, projectId, initialContent }: Props
     });
   }
 
-  if (viewing && prompt) {
-    return <MilestoneScreen title={title} milestone={1} content={prompt} onPrevious={() => setViewing(false)} />;
-  }
 
   return (
     <>
+    {prompt && (
+      <div hidden={!viewing}>
+        <MilestoneScreen projectId={projectId} title={title} milestone={1} content={prompt} onPrevious={() => setViewing(false)} />
+      </div>
+    )}
+    <div hidden={viewing} className="space-y-4">
     {children}
     <section className="mt-6 space-y-4 border-t border-slate-200 pt-6" aria-label="Seed prompt">
       <h4 className="text-xl font-semibold">Seed Contract</h4>
@@ -144,6 +147,7 @@ export function SeedScreen({ title, children, projectId, initialContent }: Props
       {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">{error}</p>}
       {notice && <p role="status" className="text-sm text-blue-900">{notice}</p>}
     </section>
+    </div>
     </>
   );
 }

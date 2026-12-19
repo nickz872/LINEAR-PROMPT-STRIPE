@@ -7,7 +7,7 @@ export class AnthropicError extends Error {
   }
 }
 
-export async function generateText(system: string, input: string, maxTokens = 4000, event: "seed_generation" | "milestone_generation" = "seed_generation"): Promise<string> {
+export async function generateText(system: string, input: string, maxTokens = 4000, event: "seed_generation" | "milestone_generation" | "task_extraction" = "seed_generation"): Promise<string> {
   const key = process.env.ANTHROPIC_API_KEY?.trim();
   const model = process.env.ANTHROPIC_MODEL?.trim();
   if (!key || !model) throw new AnthropicError();
