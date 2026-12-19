@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 type Feedback = { kind: "error" | "success"; text: string };
+const rateLimitStorageKey = "magic-link-rate-limit-until";
 
 export function AuthScreen({
   signedIn,
@@ -18,6 +19,8 @@ export function AuthScreen({
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [pending, setPending] = useState(false);
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [feedback, setFeedback] = useState<Feedback | null>(
     callbackFailed && !signedIn
       ? { kind: "error", text: "This link could not sign you in. Request a new one and open it in this browser." }
@@ -26,11 +29,38 @@ export function AuthScreen({
 
   useEffect(() => {
     setReady(true);
+    try {
+      const storedUntil = Number(window.sessionStorage.getItem(rateLimitStorageKey));
+      if (storedUntil > Date.now()) setCooldownUntil(storedUntil);
+    } catch {
+      // Storage can be unavailable in restricted browser contexts.
+    }
   }, []);
+
+  useEffect(() => {
+    if (!cooldownUntil) return;
+
+    const updateCooldown = () => {
+      const remaining = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+      setCooldownSeconds(remaining);
+      if (remaining === 0) {
+        setCooldownUntil(0);
+        try {
+          window.sessionStorage.removeItem(rateLimitStorageKey);
+        } catch {
+          // The in-memory cooldown still expires normally.
+        }
+      }
+    };
+
+    updateCooldown();
+    const intervalId = window.setInterval(updateCooldown, 1000);
+    return () => window.clearInterval(intervalId);
+  }, [cooldownUntil]);
 
   async function sendMagicLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || cooldownSeconds > 0) return;
 
     const address = String(new FormData(event.currentTarget).get("email") ?? "").trim();
     if (address.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(address)) {
@@ -49,7 +79,22 @@ export function AuthScreen({
       if (!error) {
         setFeedback({ kind: "success", text: "Check your email for the magic link. Open it in this browser." });
       } else if (error.status === 429) {
-        setFeedback({ kind: "error", text: "Too many requests. Wait a minute before requesting another link. If you reached the hourly email limit, try again later." });
+        const emailQuotaReached = error.code === "over_email_send_rate_limit";
+        const cooldownMs = emailQuotaReached ? 60 * 60_000 : 60_000;
+        const until = Date.now() + cooldownMs;
+        setCooldownUntil(until);
+        setCooldownSeconds(Math.ceil(cooldownMs / 1000));
+        try {
+          window.sessionStorage.setItem(rateLimitStorageKey, String(until));
+        } catch {
+          // Keep the cooldown in memory if session storage is unavailable.
+        }
+        setFeedback({
+          kind: "error",
+          text: emailQuotaReached
+            ? "The project’s email sending limit has been reached. Wait up to an hour before requesting another link."
+            : "Too many requests. Wait for the countdown before requesting another link.",
+        });
       } else if (error.code === "email_address_invalid" || error.code === "validation_failed") {
         setFeedback({ kind: "error", text: "Enter a valid email address." });
       } else {
@@ -112,10 +157,14 @@ export function AuthScreen({
           />
           <button
             type="submit"
-            disabled={!ready || pending}
+            disabled={!ready || pending || cooldownSeconds > 0}
             className="mt-3 min-h-12 w-full rounded-xl bg-blue-700 px-4 font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:opacity-60"
           >
-            {pending ? "Sending…" : "Send Magic Link"}
+            {pending
+              ? "Sending…"
+              : cooldownSeconds > 0
+                ? `Try again in ${Math.floor(cooldownSeconds / 60)}:${String(cooldownSeconds % 60).padStart(2, "0")}`
+                : "Send Magic Link"}
           </button>
         </form>
       )}
