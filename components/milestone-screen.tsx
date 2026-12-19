@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { GenerationSpinner } from "./generation-spinner";
 import { copyText } from "@/lib/clipboard";
 
 type Props = {
@@ -167,6 +168,9 @@ export function MilestoneScreen({ projectId, title, milestone, content, onPrevio
             </button>
           </div>
         </>
+      )}
+      {busy && (
+        <GenerationSpinner label={screen === "paste" ? "Claude is reviewing your response…" : `Claude is writing Milestone #${step + 1}…`} />
       )}
       {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">{error}</p>}
     </section>

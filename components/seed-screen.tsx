@@ -2,6 +2,7 @@
 
 import { MilestoneScreen } from "./milestone-screen";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { GenerationSpinner } from "./generation-spinner";
 import { copyText } from "@/lib/clipboard";
 
 type Props = { title: string; children: ReactNode; projectId: string; initialContent?: string | null };
@@ -144,6 +145,9 @@ export function SeedScreen({ title, children, projectId, initialContent }: Props
           : "min-h-12 w-full rounded-xl bg-blue-700 px-5 font-semibold text-white hover:bg-blue-800 disabled:opacity-60"}>
         {busy ? "Generating contract…" : content ? "Regenerate Seed Contract" : "Generate Seed Contract"}
       </button>
+      {(busy || generating) && (
+        <GenerationSpinner label={generating ? "Claude is writing Milestone #1…" : "Claude is writing your seed contract…"} />
+      )}
       {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">{error}</p>}
       {notice && <p role="status" className="text-sm text-blue-900">{notice}</p>}
     </section>
