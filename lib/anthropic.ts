@@ -43,6 +43,9 @@ export async function generateText(system: string, input: string, maxTokens = 40
       const payload = await response.json();
       if (Number.isSafeInteger(payload?.usage?.input_tokens)) inputTokens = payload.usage.input_tokens;
       if (Number.isSafeInteger(payload?.usage?.output_tokens)) outputTokens = payload.usage.output_tokens;
+      if (event === "milestone_generation" && payload?.stop_reason === "max_tokens") {
+        console.warn("Milestone generation reached the output token limit");
+      }
       if (payload?.stop_reason !== "end_turn" || !Array.isArray(payload.content)) {
         throw new AnthropicError();
       }

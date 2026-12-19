@@ -1,7 +1,7 @@
 import { apiError, apiSuccess } from "@/lib/api-response";
 import { createClient } from "@/lib/supabase/server";
 import { AnthropicError, generateText } from "@/lib/anthropic";
-import { milestoneHalt, milestoneInput, milestoneSystemPrompt } from "@/lib/prompts/milestone";
+import { assembleMilestone, milestoneInput, milestoneSystemPrompt } from "@/lib/prompts/milestone";
 
 export const maxDuration = 60;
 
@@ -37,8 +37,12 @@ export async function POST(request: Request) {
       return apiError(400, "SEED_REQUIRED", "Generate the Seed Contract first.");
     }
 
-    const content = await generateText(milestoneSystemPrompt, milestoneInput(project.blueprint, seed.content), 4000, "milestone_generation");
-    if (!content.endsWith(milestoneHalt)) throw new AnthropicError();
+    const draft = await generateText(milestoneSystemPrompt, milestoneInput(project.blueprint, seed.content), 4000, "milestone_generation");
+    if (!/\bGoal\b[\s\S]+Required Deliverables[\s\S]+Out[- ]of[- ]Bounds[\s\S]+Verification Test[\s\S]+\w/i.test(draft)) {
+      console.warn("Milestone 1 draft missing required sections");
+      throw new AnthropicError();
+    }
+    const content = assembleMilestone(draft);
     const { error: saveError } = await db.from("prompts").upsert({
       project_id: project.id,
       user_id: user.id,
