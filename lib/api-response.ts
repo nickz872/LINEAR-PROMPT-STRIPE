@@ -7,6 +7,9 @@ export function apiSuccess<T>(data: T, status = 200) {
 }
 
 const messages = {
+  title: "Enter a project title of 1 to 120 characters.",
+  blueprint: "Enter a blueprint of 1 to 20,000 characters.",
+  uuid: "Enter a valid project ID.",
   400: "Check your request and try again.",
   401: "Please sign in to continue.",
   403: "You do not have permission to do that.",
@@ -19,7 +22,7 @@ const messages = {
 export function apiError(
   status: ApiErrorStatus,
   code: string,
-  message: (typeof messages)[ApiErrorStatus] = messages[status],
+  message: (typeof messages)[keyof typeof messages] = messages[status],
 ) {
   const safeCode = /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : "REQUEST_FAILED";
   const safeMessage = Object.values(messages).includes(message) ? message : messages[status];

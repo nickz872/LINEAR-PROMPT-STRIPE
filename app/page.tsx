@@ -1,3 +1,4 @@
+import { ProjectTabs } from "@/components/project-tabs";
 import { createClient } from "@/lib/supabase/server";
 import { AuthScreen } from "./auth-screen";
 import { HealthBadge } from "./health-badge";
@@ -15,10 +16,10 @@ export default async function HomePage({
 
   return (
     <main className="grid min-h-dvh place-items-center px-5 py-12">
-      <div className="w-full max-w-xl overflow-hidden rounded-[2rem] bg-white shadow-2xl shadow-blue-950/25">
+      <div className="w-full min-w-0 max-w-3xl overflow-hidden rounded-[2rem] bg-white shadow-2xl shadow-blue-950/25">
         <div className="px-7 py-10 sm:px-14 sm:py-14">
           <h1 className="max-w-[12ch] text-4xl leading-[1.04] font-semibold tracking-[-0.055em] sm:text-6xl">
-            Lineator Prompt Machine
+            Linear Prompt Stripe
           </h1>
           <AuthScreen
             key={user?.id ?? "signed-out"}
@@ -27,6 +28,7 @@ export default async function HomePage({
             callbackFailed={error === "auth_callback"}
           />
         </div>
+        {user && <ProjectTabs key={user.id} />}
         <div className="border-t border-slate-200 px-7 py-5 sm:px-14">
           <HealthBadge />
         </div>

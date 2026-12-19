@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Lineator Prompt Machine",
+  title: "Linear Prompt Stripe",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
