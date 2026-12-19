@@ -7,15 +7,27 @@ export class AnthropicError extends Error {
   }
 }
 
-export async function generateText(system: string, input: string, maxTokens = 4000, event: "seed_generation" | "milestone_generation" | "task_extraction" = "seed_generation"): Promise<string> {
+const outputLimit = 5000;
+const requestBudgetMs = 50_000;
+
+const guidance = `We value your creativity and independent engineering judgment. Optimize resource use while protecting quality.
+Aim for approximately 2,000 output tokens. Use fewer for simple work and up to ${outputLimit} when complexity, correctness, security or clarity requires it. This is a guideline, not a quota.
+Choose creative solutions within the requested scope. Avoid repetition. Preserve every required detail, the exact output format and the milestone boundaries.`;
+
+export async function generateText(system: string, input: string, maxTokens = outputLimit, event: "seed_generation" | "milestone_generation" | "task_extraction" = "seed_generation"): Promise<string> {
   const key = process.env.ANTHROPIC_API_KEY?.trim();
   const model = process.env.ANTHROPIC_MODEL?.trim();
   if (!key || !model) throw new AnthropicError();
 
+  const instructions = event === "task_extraction" ? system : `${guidance}\n\n${system}`;
+  // Share one budget across retries to leave time for auth and database writes.
+  const deadline = Date.now() + requestBudgetMs;
   for (let attempt = 1; attempt <= 2; attempt++) {
     const started = Date.now();
+    const remaining = deadline - started;
+    if (remaining <= 0) throw new AnthropicError();
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 25000);
+    const timer = setTimeout(() => controller.abort(), remaining);
     let status = 0;
     let inputTokens: number | null = null;
     let outputTokens: number | null = null;
@@ -31,7 +43,7 @@ export async function generateText(system: string, input: string, maxTokens = 40
         redirect: "error",
         signal: controller.signal,
         body: JSON.stringify({
-          model, system, max_tokens: maxTokens,
+          model, system: instructions, max_tokens: Math.min(maxTokens, outputLimit),
           messages: [{ role: "user", content: input }],
         }),
       });

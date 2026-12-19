@@ -37,7 +37,7 @@ export async function POST(request: Request) {
       return apiError(400, "SEED_REQUIRED", "Generate the Seed Contract first.");
     }
 
-    const draft = await generateText(milestoneSystemPrompt, milestoneInput(project.blueprint, seed.content), 4000, "milestone_generation");
+    const draft = await generateText(milestoneSystemPrompt, milestoneInput(project.blueprint, seed.content), undefined, "milestone_generation");
     if (!/\bGoal\b[\s\S]+Required Deliverables[\s\S]+Out[- ]of[- ]Bounds[\s\S]+Verification Test[\s\S]+\w/i.test(draft)) {
       console.warn("Milestone 1 draft missing required sections");
       throw new AnthropicError();

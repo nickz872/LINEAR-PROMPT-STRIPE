@@ -24,7 +24,7 @@ export async function extractTasks(answer: string): Promise<string[]> {
   const raw = await generateText(
     `${boundary}
 Return only JSON {"tasks":["one concrete action per string"]}. Identify every outstanding manual developer requirement explicitly requested in this Codex response. Preserve variable names, migration names, dashboard settings and manual test steps. Exclude completed work, reports of success, generic sign-off language and optional suggestions. Never invent tasks. When none remain return {"tasks":[]}. Keep the original order and remove duplicates.`,
-    field("codex_response", answer), 4000, "task_extraction",
+    field("codex_response", answer), undefined, "task_extraction",
   );
   const items: unknown = parse(raw)?.tasks;
   if (!Array.isArray(items)) throw new AnthropicError();
@@ -56,7 +56,7 @@ Return a single JSON object without commentary. Required keys: goal, deliverable
       field("architecture_summary", context.summary), field("previous_prompt", context.previous),
       field("codex_response", context.answer), field("completed_tasks", JSON.stringify(context.tasks)),
       "<checkpoint_cleared>true</checkpoint_cleared>",
-    ].join("\n"), 4000, "milestone_generation",
+    ].join("\n"), undefined, "milestone_generation",
   );
   const result = parse(raw);
   const content = `Strict Linear Engineering Contract
