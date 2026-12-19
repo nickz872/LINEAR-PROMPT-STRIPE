@@ -7,6 +7,9 @@ export function apiSuccess<T>(data: T, status = 200) {
 }
 
 const messages = {
+  missingSeed: "Generate the Seed Contract first.",
+  milestone: "Only milestone 1 is supported.",
+  generation: "Could not generate Milestone #1. Please try again later.",
   title: "Enter a project title of 1 to 120 characters.",
   blueprint: "Enter a blueprint of 1 to 20,000 characters.",
   uuid: "Enter a valid project ID.",

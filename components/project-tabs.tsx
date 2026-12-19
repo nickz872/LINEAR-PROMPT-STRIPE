@@ -48,6 +48,13 @@ export function ProjectTabs() {
   }
 
   const summary = Array.from(project?.blueprint ?? "");
+  const details = project && (
+    <>
+      <h3 className="text-2xl font-semibold">{project.title}</h3>
+      <p className="text-sm text-slate-600">Milestone {project.current_milestone} · Screen: {project.current_screen}</p>
+      <p className="whitespace-pre-wrap text-slate-700">{summary.slice(0, 320).join("")}{summary.length > 320 && "…"}</p>
+    </>
+  );
   return (
     <section aria-label="Project workspace" className="border-t border-slate-200 px-5 py-7 sm:px-14">
       <div className="mb-4 flex items-center justify-between gap-3">
@@ -76,12 +83,11 @@ export function ProjectTabs() {
         <p role="alert" className="mt-6 text-red-800">{error} <button className="underline" onClick={() => select(active)}>Retry</button></p>
       ) : loading ? <p role="status" className="mt-6">Loading…</p> : project ? (
         <article className="mt-7 space-y-4 wrap-anywhere">
-          <h3 className="text-2xl font-semibold">{project.title}</h3>
-          <p className="text-sm text-slate-600">Milestone {project.current_milestone} · Screen: {project.current_screen}</p>
-          <p className="whitespace-pre-wrap text-slate-700">{summary.slice(0, 320).join("")}{summary.length > 320 && "…"}</p>
-          {project.current_milestone === 0 && project.current_screen === "seed" && (
-            <SeedScreen key={project.id} projectId={project.id} initialContent={project.seedContent} />
-          )}
+          {project.current_milestone === 0 && project.current_screen === "seed" ? (
+            <SeedScreen key={project.id} projectId={project.id} title={project.title} initialContent={project.seedContent}>
+              {details}
+            </SeedScreen>
+          ) : details}
         </article>
       ) : (
         <BlueprintInput onCreate={created => {

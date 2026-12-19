@@ -7,7 +7,7 @@ export class AnthropicError extends Error {
   }
 }
 
-export async function generateText(system: string, input: string, maxTokens = 4000): Promise<string> {
+export async function generateText(system: string, input: string, maxTokens = 4000, event: "seed_generation" | "milestone_generation" = "seed_generation"): Promise<string> {
   const key = process.env.ANTHROPIC_API_KEY?.trim();
   const model = process.env.ANTHROPIC_MODEL?.trim();
   if (!key || !model) throw new AnthropicError();
@@ -61,7 +61,7 @@ export async function generateText(system: string, input: string, maxTokens = 40
     } finally {
       clearTimeout(timer);
       console.info(JSON.stringify({
-        event: "seed_generation", attempt, status, inputTokens, outputTokens,
+        event, attempt, status, inputTokens, outputTokens,
         latencyMs: Date.now() - started, timeout: controller.signal.aborted,
       }));
     }
