@@ -1,7 +1,7 @@
 import { apiError, apiSuccess } from "@/lib/api-response";
 import { createClient } from "@/lib/supabase/server";
 import { AnthropicError, generateText } from "@/lib/anthropic";
-import { closingLine, seedSystemPrompt, wrapBlueprint } from "@/lib/prompts/seed";
+import { assembleSeed, seedSystemPrompt, wrapBlueprint } from "@/lib/prompts/seed";
 
 export const maxDuration = 60;
 
@@ -24,8 +24,12 @@ export async function POST(request: Request) {
       return apiError(400, "INVALID_BLUEPRINT", "Enter a blueprint of 1 to 20,000 characters.");
     }
 
-    const content = await generateText(seedSystemPrompt, wrapBlueprint(project.blueprint));
-    if (!content.endsWith(closingLine)) throw new AnthropicError();
+    const draft = await generateText(seedSystemPrompt, wrapBlueprint(project.blueprint));
+    const content = assembleSeed(draft);
+    if (!content) {
+      console.warn("Seed draft failed roadmap validation");
+      throw new AnthropicError();
+    }
     const { error: saveError } = await db.from("prompts").upsert({
       project_id: project.id, user_id: user.id, milestone: 0, content, architecture_summary: null,
     }, { onConflict: "project_id,milestone" });
