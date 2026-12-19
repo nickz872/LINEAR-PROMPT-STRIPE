@@ -27,11 +27,9 @@ export default async function HomePage({
             callbackFailed={error === "auth_callback"}
           />
         </div>
-        {user && (
-          <div className="border-t border-slate-200 px-7 py-5 sm:px-14">
-            <HealthBadge />
-          </div>
-        )}
+        <div className="border-t border-slate-200 px-7 py-5 sm:px-14">
+          <HealthBadge />
+        </div>
       </div>
     </main>
   );

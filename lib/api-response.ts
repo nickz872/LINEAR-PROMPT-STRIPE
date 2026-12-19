@@ -6,7 +6,25 @@ export function apiSuccess<T>(data: T, status = 200) {
   return NextResponse.json({ ok: true, data }, { status });
 }
 
-// Pass a fixed, user-facing message. Log caught errors separately on the server.
-export function apiError(status: ApiErrorStatus, code: string, message: string) {
-  return NextResponse.json({ ok: false, error: { code, message } }, { status });
+const messages = {
+  400: "Check your request and try again.",
+  401: "Please sign in to continue.",
+  403: "You do not have permission to do that.",
+  404: "The requested item was not found.",
+  429: "Please wait before trying again.",
+  500: "Something went wrong. Please try again.",
+  502: "The service is temporarily unavailable.",
+} as const;
+
+export function apiError(
+  status: ApiErrorStatus,
+  code: string,
+  message: (typeof messages)[ApiErrorStatus] = messages[status],
+) {
+  const safeCode = /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : "REQUEST_FAILED";
+  const safeMessage = Object.values(messages).includes(message) ? message : messages[status];
+  return NextResponse.json(
+    { ok: false, error: { code: safeCode, message: safeMessage } },
+    { status },
+  );
 }
