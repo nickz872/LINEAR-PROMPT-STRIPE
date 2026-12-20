@@ -77,7 +77,14 @@ export function ProjectTabs() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-xl font-semibold">Projects</h2>
-          <span className="text-xs text-slate-500">Credits —</span>
+          <a href="/account" target="_blank" rel="noopener"
+            className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-blue-700 underline-offset-4 hover:underline">
+            Account &amp; plan
+            <span className="sr-only"> (opens in a new tab)</span>
+            <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none">
+              <path d="M4 12l8-8M5 4h7v7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </a>
         </div>
         <button onClick={() => select("")} disabled={!project || loading || locked}
           className="min-h-11 rounded-xl bg-blue-700 px-4 text-sm font-semibold text-white shadow-sm disabled:bg-blue-100 disabled:text-blue-800">
