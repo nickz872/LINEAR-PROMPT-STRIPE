@@ -7,19 +7,21 @@ export class AnthropicError extends Error {
   }
 }
 
-const outputLimit = 5000;
-const requestBudgetMs = 50_000;
-
-const guidance = `We value your creativity and independent engineering judgment. Optimize resource use while protecting quality.
+function guidance(outputLimit: number) {
+  return `We value your creativity and independent engineering judgment. Optimize resource use while protecting quality.
 Aim for approximately 2,000 output tokens. Use fewer for simple work and up to ${outputLimit} when complexity, correctness, security or clarity requires it. This is a guideline, not a quota.
 Choose creative solutions within the requested scope. Avoid repetition. Preserve every required detail, the exact output format and the milestone boundaries.`;
+}
 
-export async function generateText(system: string, input: string, maxTokens = outputLimit, event: "seed_generation" | "milestone_generation" | "task_extraction" = "seed_generation"): Promise<string> {
+export async function generateText(system: string, input: string, maxTokens?: number, event: "seed_generation" | "milestone_generation" | "next_milestone_generation" | "task_extraction" = "seed_generation"): Promise<string> {
   const key = process.env.ANTHROPIC_API_KEY?.trim();
   const model = process.env.ANTHROPIC_MODEL?.trim();
   if (!key || !model) throw new AnthropicError();
 
-  const instructions = event === "task_extraction" ? system : `${guidance}\n\n${system}`;
+  const nextMilestone = event === "next_milestone_generation";
+  const outputLimit = nextMilestone ? 8000 : 5000;
+  const requestBudgetMs = nextMilestone ? 90_000 : 50_000;
+  const instructions = event === "task_extraction" ? system : `${guidance(outputLimit)}\n\n${system}`;
   // Share one budget across retries to leave time for auth and database writes.
   const deadline = Date.now() + requestBudgetMs;
   for (let attempt = 1; attempt <= 2; attempt++) {
@@ -43,7 +45,7 @@ export async function generateText(system: string, input: string, maxTokens = ou
         redirect: "error",
         signal: controller.signal,
         body: JSON.stringify({
-          model, system: instructions, max_tokens: Math.min(maxTokens, outputLimit),
+          model, system: instructions, max_tokens: Math.min(maxTokens ?? outputLimit, outputLimit),
           messages: [{ role: "user", content: input }],
         }),
       });
@@ -55,7 +57,7 @@ export async function generateText(system: string, input: string, maxTokens = ou
       const payload = await response.json();
       if (Number.isSafeInteger(payload?.usage?.input_tokens)) inputTokens = payload.usage.input_tokens;
       if (Number.isSafeInteger(payload?.usage?.output_tokens)) outputTokens = payload.usage.output_tokens;
-      if (event === "milestone_generation" && payload?.stop_reason === "max_tokens") {
+      if ((nextMilestone || event === "milestone_generation") && payload?.stop_reason === "max_tokens") {
         console.warn("Milestone generation reached the output token limit");
       }
       if (payload?.stop_reason !== "end_turn" || !Array.isArray(payload.content)) {

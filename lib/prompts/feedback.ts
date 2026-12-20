@@ -56,7 +56,7 @@ Return a single JSON object without commentary. Required keys: goal, deliverable
       field("architecture_summary", context.summary), field("previous_prompt", context.previous),
       field("codex_response", context.answer), field("completed_tasks", JSON.stringify(context.tasks)),
       "<checkpoint_cleared>true</checkpoint_cleared>",
-    ].join("\n"), undefined, "milestone_generation",
+    ].join("\n"), undefined, "next_milestone_generation",
   );
   const result = parse(raw);
   const content = `Strict Linear Engineering Contract
