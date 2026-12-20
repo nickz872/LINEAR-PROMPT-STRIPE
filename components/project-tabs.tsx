@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ProjectCarousel } from "./project-carousel";
 import { SeedScreen } from "./seed-screen";
 import { BlueprintInput } from "./blueprint-input";
 import type { Snapshot, Tab } from "@/lib/resume";
@@ -23,12 +24,13 @@ export function ProjectTabs() {
   const [error, setError] = useState("");
   const [locked, setLocked] = useState(false);
   const [retry, setRetry] = useState(0);
-  const bar = useRef<HTMLDivElement>(null);
   const flush = useRef<() => Promise<boolean>>(async () => true);
 
   function update(p: Snapshot) {
     setProject(p);
-    setTabs(previous => [p, ...previous.filter(t => t.id !== p.id)]);
+    setTabs(previous => previous.some(t => t.id === p.id)
+      ? previous.map(t => t.id === p.id ? p : t)
+      : [p, ...previous]);
   }
 
   useEffect(() => {
@@ -62,7 +64,6 @@ export function ProjectTabs() {
       const saved = await read("/api/projects/" + target + "/state", !!id);
       if (id) update(saved);
       else setProject(null);
-      if (bar.current) bar.current.scrollLeft = 0;
     } catch {
       setError("Couldn’t switch projects. Check your connection.");
     } finally {
@@ -72,34 +73,25 @@ export function ProjectTabs() {
 
   const summary = Array.from(project?.blueprint ?? "");
   return (
-    <section aria-label="Project workspace" className="border-t border-slate-200 px-5 py-7 sm:px-14">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold">Projects</h2>
-        <span className="text-xs text-slate-500">Credits —</span>
-      </div>
-      <div className="flex items-center gap-2">
+    <section aria-label="Project workspace" className="border-t border-slate-200 px-4 py-5 sm:px-14">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-xl font-semibold">Projects</h2>
+          <span className="text-xs text-slate-500">Credits —</span>
+        </div>
         <button onClick={() => select("")} disabled={!project || loading || locked}
-          className="min-h-11 shrink-0 rounded-xl bg-blue-700 px-3 text-sm font-semibold text-white">
+          className="min-h-11 rounded-xl bg-blue-700 px-4 text-sm font-semibold text-white shadow-sm disabled:bg-blue-100 disabled:text-blue-800">
           + New Project
         </button>
-        <div ref={bar} className="flex min-w-0 gap-2 overflow-x-auto overscroll-x-contain py-1">
-          {tabs.map(tab => (
-            <button key={tab.id} aria-pressed={project?.id === tab.id} title={tab.title}
-              disabled={loading || locked} onClick={() => select(tab.id)}
-              className="min-h-11 max-w-56 shrink-0 rounded-xl bg-slate-100 px-4 py-2 text-left text-sm font-medium aria-pressed:bg-blue-100 aria-pressed:text-blue-900">
-              <span className="block truncate">{tab.title}</span>
-              <span className="rounded-lg bg-white/80 px-1 text-xs">{tab.current_milestone ? "M" + tab.current_milestone : "Seed"} · {tab.status}</span>
-              <time className="block text-xs text-slate-600" dateTime={tab.updated_at}>{tab.updated_at && new Date(tab.updated_at).toLocaleString()}</time>
-            </button>
-          ))}
-        </div>
       </div>
+      {tabs.length > 0 && <ProjectCarousel tabs={tabs} active={project?.id}
+        disabled={loading || locked} select={select} />}
       {error && <p role="alert" className="mt-6 text-red-800">{error} <button className="underline" onClick={() => {
         setError(""); setLoading(true); setRetry(n => n + 1);
       }}>Reload</button></p>}
-      {loading && <p role="status">Loading…</p>}
+      {loading && !tabs.length && <p role="status">Loading…</p>}
       {project ? (
-        <fieldset disabled={loading} className="mt-7 min-w-0 space-y-4 wrap-anywhere">
+        <fieldset disabled={loading} className="mt-1 min-w-0 space-y-4 wrap-anywhere">
           <SeedScreen key={project.id} project={project} flush={flush} lock={setLocked}
             onLoad={update} onSave={changes => setTabs(old => old.map(t => t.id === project.id ? { ...t, ...changes } : t))}>
             <h3 className="text-2xl font-semibold">{project.title}</h3>

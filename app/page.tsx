@@ -15,9 +15,9 @@ export default async function HomePage({
   const { error } = await searchParams;
 
   return (
-    <main className="grid min-h-dvh place-items-center px-5 py-12">
-      <div className="w-full min-w-0 max-w-3xl overflow-hidden rounded-[2rem] bg-white shadow-2xl shadow-blue-950/25">
-        <div className="px-7 py-10 sm:px-14 sm:py-14">
+    <main className="grid min-h-dvh grid-cols-1 place-items-center px-2 py-3 sm:px-5 sm:py-12">
+      <div className="w-full min-w-0 max-w-3xl wrap-anywhere rounded-3xl sm:rounded-[2rem] bg-white shadow-2xl shadow-blue-950/25">
+        <div className={user ? "workspace-header px-4 py-5 sm:px-14 sm:py-8" : "px-6 py-9 sm:px-14 sm:py-14"}>
           <h1 className="max-w-[12ch] text-4xl leading-[1.04] font-semibold tracking-[-0.055em] sm:text-6xl">
             Linear Prompt Stripe
           </h1>
