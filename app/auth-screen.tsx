@@ -1,181 +1,227 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { GenerationSpinner } from "@/components/generation-spinner";
 
-type Feedback = { kind: "error" | "success"; text: string };
-const rateLimitStorageKey = "magic-link-rate-limit-until";
+const deadlineKey = "email-code-resend-until";
+const addressKey = "email-code-pending";
+const primary = "mt-3 min-h-12 w-full rounded-xl bg-blue-700 px-4 font-semibold text-white hover:bg-blue-800 disabled:opacity-60";
 
-export function AuthScreen({
-  signedIn,
-  email,
-  callbackFailed,
-}: {
+export function AuthScreen({ signedIn, email, callbackFailed }: {
   signedIn: boolean;
   email?: string;
   callbackFailed: boolean;
 }) {
   const router = useRouter();
   const [ready, setReady] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [cooldownUntil, setCooldownUntil] = useState(0);
-  const [cooldownSeconds, setCooldownSeconds] = useState(0);
-  const [feedback, setFeedback] = useState<Feedback | null>(
-    callbackFailed && !signedIn
-      ? { kind: "error", text: "This link could not sign you in. Request a new one and open it in this browser." }
-      : null,
-  );
+  const [address, setAddress] = useState("");
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState("");
+  const [pending, setPending] = useState<"send" | "verify" | "logout" | null>(null);
+  const [seconds, setSeconds] = useState(0);
+  const [error, setError] = useState(callbackFailed && !signedIn
+    ? "That link couldn’t sign you in. Request a new security code." : "");
+  const [notice, setNotice] = useState("");
+  const locked = useRef(false);
+  const deadline = useRef(0);
+  const input = useRef<HTMLInputElement>(null);
+
+  function remember(value: string) {
+    try {
+      if (value) sessionStorage.setItem(addressKey, value);
+      else sessionStorage.removeItem(addressKey);
+    } catch { /* The form also works without storage. */ }
+  }
 
   useEffect(() => {
     setReady(true);
-    try {
-      const storedUntil = Number(window.sessionStorage.getItem(rateLimitStorageKey));
-      if (storedUntil > Date.now()) setCooldownUntil(storedUntil);
-    } catch {
-      // Storage can be unavailable in restricted browser contexts.
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!cooldownUntil) return;
-
-    const updateCooldown = () => {
-      const remaining = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
-      setCooldownSeconds(remaining);
-      if (remaining === 0) {
-        setCooldownUntil(0);
-        try {
-          window.sessionStorage.removeItem(rateLimitStorageKey);
-        } catch {
-          // The in-memory cooldown still expires normally.
-        }
-      }
-    };
-
-    updateCooldown();
-    const intervalId = window.setInterval(updateCooldown, 1000);
-    return () => window.clearInterval(intervalId);
-  }, [cooldownUntil]);
-
-  async function sendMagicLink(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending || cooldownSeconds > 0) return;
-
-    const address = String(new FormData(event.currentTarget).get("email") ?? "").trim();
-    if (address.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(address)) {
-      setFeedback({ kind: "error", text: "Enter a valid email address." });
+    if (signedIn) {
+      remember("");
       return;
     }
+    try {
+      deadline.current = Number(sessionStorage.getItem(deadlineKey)) || 0;
+      const saved = sessionStorage.getItem(addressKey);
+      if (saved && !callbackFailed) {
+        setAddress(saved);
+        setSent(true);
+      }
+    } catch { /* Use in-memory state. */ }
+    const tick = () => setSeconds(Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000)));
+    tick();
+    const interval = window.setInterval(tick, 1000);
+    return () => window.clearInterval(interval);
+  }, [signedIn, callbackFailed]);
 
-    setPending(true);
-    setFeedback(null);
+  useEffect(() => {
+    if (sent && !pending) input.current?.focus();
+  }, [sent, pending]);
+
+  function cooldown(duration: number) {
+    deadline.current = Date.now() + duration * 1000;
+    setSeconds(duration);
+    try { sessionStorage.setItem(deadlineKey, String(deadline.current)); } catch { /* In memory only. */ }
+  }
+
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    if (locked.current || deadline.current > Date.now()) return;
+    const recipient = address.trim();
+    if (recipient.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    locked.current = true;
+    setPending("send");
+    setError("");
+    setNotice("");
     try {
       const { error } = await createClient().auth.signInWithOtp({
-        email: address,
-        options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+        email: recipient,
+        options: {
+          shouldCreateUser: true,
+          // Keep previously configured email links usable during the template change.
+          emailRedirectTo: window.location.origin + "/auth/callback",
+        },
       });
-
       if (!error) {
-        setFeedback({ kind: "success", text: "Check your email for the magic link. Open it in this browser." });
+        setCode("");
+        setAddress(recipient);
+        remember(recipient);
+        setSent(true);
+        cooldown(60);
+        if (sent) setNotice("A new code was sent. Use the most recent email.");
       } else if (error.status === 429) {
-        const emailQuotaReached = error.code === "over_email_send_rate_limit";
-        const cooldownMs = emailQuotaReached ? 60 * 60_000 : 60_000;
-        const until = Date.now() + cooldownMs;
-        setCooldownUntil(until);
-        setCooldownSeconds(Math.ceil(cooldownMs / 1000));
-        try {
-          window.sessionStorage.setItem(rateLimitStorageKey, String(until));
-        } catch {
-          // Keep the cooldown in memory if session storage is unavailable.
-        }
-        setFeedback({
-          kind: "error",
-          text: emailQuotaReached
-            ? "The project’s email sending limit has been reached. Wait up to an hour before requesting another link."
-            : "Too many requests. Wait for the countdown before requesting another link.",
-        });
+        cooldown(60);
+        setError("Too many requests. Wait before requesting another email.");
       } else if (error.code === "email_address_invalid" || error.code === "validation_failed") {
-        setFeedback({ kind: "error", text: "Enter a valid email address." });
+        setError("Enter a valid email address.");
       } else {
-        setFeedback({ kind: "error", text: "We couldn’t send a magic link. Try again in a moment." });
+        setError("We couldn’t send your security code. Try again later.");
       }
     } catch {
-      setFeedback({ kind: "error", text: "We couldn’t reach the sign-in service. Try again in a moment." });
+      setError("Check your connection and try again.");
     } finally {
-      setPending(false);
+      locked.current = false;
+      setPending(null);
     }
   }
 
-  async function signOut() {
-    if (pending) return;
+  async function verify(token: string) {
+    if (locked.current || !sent || !/^\d{6}$/.test(token)) return;
+    locked.current = true;
+    setPending("verify");
+    setError("");
+    setNotice("");
+    try {
+      const { data, error } = await createClient().auth.verifyOtp({ email: address, token, type: "email" });
+      if (error || !data.session) {
+        if (error?.status === 429) {
+          setError("Too many attempts. Wait a moment before trying again.");
+        } else if (error && error.status && error.status >= 500) {
+          setError("Verification is unavailable. Try again in a moment.");
+        } else {
+          setCode("");
+          setError("That code is incorrect or expired. Enter the latest code or request another.");
+        }
+      } else {
+        remember("");
+        setCode("");
+        window.location.replace("/");
+        return;
+      }
+    } catch {
+      setError("Check your connection and try verifying again.");
+    }
+    locked.current = false;
+    setPending(null);
+  }
 
-    setPending(true);
-    setFeedback(null);
+  function enter(value: string) {
+    if (locked.current) return;
+    const digits = value.replace(/[^0-9]/g, "");
+    if (digits.length > 6) {
+      setCode("");
+      setError("Enter the six digits from your email.");
+      return;
+    }
+    setError("");
+    setCode(digits);
+    if (digits.length === 6) void verify(digits);
+  }
+
+  async function signOut() {
+    if (locked.current) return;
+    locked.current = true;
+    setPending("logout");
+    setError("");
     try {
       const { error } = await createClient().auth.signOut();
       if (error) throw error;
       router.refresh();
     } catch {
-      setFeedback({ kind: "error", text: "We couldn’t sign you out. Please try again." });
+      setError("We couldn’t sign you out. Please try again.");
     } finally {
-      setPending(false);
+      locked.current = false;
+      setPending(null);
     }
   }
 
+  const countdown = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
   return (
     <div className="mt-8 sm:mt-10">
       {signedIn ? (
         <>
           <p className="break-all text-base text-slate-700">Signed in as <strong>{email}</strong></p>
-          <button
-            type="button"
-            onClick={signOut}
-            disabled={!ready || pending}
-            className="mt-5 min-h-12 w-full rounded-xl border border-blue-200 px-4 font-semibold text-blue-800 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:opacity-60 sm:w-auto"
-          >
+          <button type="button" onClick={signOut} disabled={!ready || !!pending}
+            className="mt-5 min-h-12 w-full rounded-xl border border-blue-200 px-4 font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-60 sm:w-auto">
             {pending ? "Signing out…" : "Sign Out"}
           </button>
         </>
-      ) : (
-        <form method="post" onSubmit={sendMagicLink} noValidate>
-          <label htmlFor="auth-email" className="mb-2 block text-sm font-semibold">
-            Email address
-          </label>
-          <input
-            id="auth-email"
-            name="email"
-            type="email"
-            inputMode="email"
-            autoComplete="email"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            maxLength={254}
-            required
-            className="block min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 focus:border-blue-700 focus:outline-2 focus:outline-offset-1 focus:outline-blue-700"
-          />
-          <button
-            type="submit"
-            disabled={!ready || pending || cooldownSeconds > 0}
-            className="mt-3 min-h-12 w-full rounded-xl bg-blue-700 px-4 font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:opacity-60"
-          >
-            {pending
-              ? "Sending…"
-              : cooldownSeconds > 0
-                ? `Try again in ${Math.floor(cooldownSeconds / 60)}:${String(cooldownSeconds % 60).padStart(2, "0")}`
-                : "Send Magic Link"}
+      ) : !sent ? (
+        <form onSubmit={send} noValidate>
+          <h2 className="text-xl font-semibold">Sign in or create an account</h2>
+          <label htmlFor="email" className="mt-5 mb-2 block text-sm font-semibold">Email address</label>
+          <input id="email" type="email" autoComplete="email" inputMode="email" autoCapitalize="none"
+            spellCheck={false} maxLength={254} required disabled={!!pending} value={address}
+            onChange={e => { setAddress(e.target.value); setError(""); }}
+            className="block min-h-12 w-full rounded-xl border border-slate-300 px-4 text-base focus:outline-blue-700" />
+          <button type="submit" disabled={!ready || !!pending || seconds > 0} className={primary}>
+            {pending ? "Sending…" : seconds ? "Send code in " + countdown : "Send security code"}
           </button>
         </form>
+      ) : (
+        <form onSubmit={e => { e.preventDefault(); void verify(code); }}>
+          <h2 className="text-xl font-semibold">Enter your security code</h2>
+          <p className="mt-2 text-sm text-slate-600">Check <strong className="break-all">{address}</strong> for your six-digit code. If the email contains a sign-in link instead, open it in this browser.</p>
+          <label className="relative mx-auto my-5 grid max-w-sm grid-cols-6 gap-1.5 rounded-xl focus-within:ring-2 focus-within:ring-blue-600 focus-within:ring-offset-4">
+            <span className="sr-only">Six-digit security code</span>
+            <input ref={input} type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
+              value={code} readOnly={!!pending} onChange={e => enter(e.target.value)}
+              onPaste={e => { e.preventDefault(); enter(e.clipboardData.getData("text")); }}
+              onClick={e => e.currentTarget.setSelectionRange(code.length, code.length)}
+              className="absolute inset-0 z-10 h-full w-full cursor-text text-base opacity-0" />
+            {Array.from({ length: 6 }, (_, i) => (
+              <span key={i} aria-hidden="true" className={"grid h-14 place-items-center rounded-xl border text-2xl font-semibold shadow-inner " +
+                (i === code.length ? "border-blue-500 bg-blue-50" : "border-slate-200 bg-slate-50")}>{code[i]}</span>
+            ))}
+          </label>
+          {pending === "verify" ? <GenerationSpinner label="Verifying your code…" /> :
+            code.length === 6 ? <button className={primary} disabled={!!pending}>Verify again</button> :
+            <p className="text-sm text-slate-600">Verification starts automatically after the sixth digit.</p>}
+          <div className="mt-4 flex flex-wrap justify-between gap-x-5 text-sm font-semibold text-blue-700">
+            <button type="button" className="min-h-12 disabled:text-slate-500" disabled={!!pending || seconds > 0}
+              onClick={send}>{pending === "send" ? "Sending…" : seconds ? "Resend in " + countdown : "Resend security code"}</button>
+            <button type="button" className="min-h-12" disabled={!!pending} onClick={() => {
+              remember(""); setSent(false); setCode(""); setError(""); setNotice("");
+            }}>Change email address</button>
+          </div>
+        </form>
       )}
-      {feedback && (
-        <p
-          role={feedback.kind === "error" ? "alert" : "status"}
-          className={`mt-4 text-sm leading-relaxed ${feedback.kind === "error" ? "text-red-800" : "text-emerald-900"}`}
-        >
-          {feedback.text}
-        </p>
-      )}
+      {notice && <p role="status" className="mt-3 text-sm text-emerald-800">{notice}</p>}
+      {error && <p role="alert" className="mt-3 text-sm text-red-800">{error}</p>}
     </div>
   );
 }
