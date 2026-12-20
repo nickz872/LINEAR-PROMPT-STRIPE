@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ProjectCarousel } from "./project-carousel";
+import { EmptyProjects, ProjectCarousel } from "./project-carousel";
 import { SeedScreen } from "./seed-screen";
 import { BlueprintInput } from "./blueprint-input";
 import type { Snapshot, Tab } from "@/lib/resume";
@@ -24,6 +24,8 @@ export function ProjectTabs() {
   const [error, setError] = useState("");
   const [locked, setLocked] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [creating, setCreating] = useState(false);
+  const workspace = useRef<HTMLDivElement>(null);
   const flush = useRef<() => Promise<boolean>>(async () => true);
 
   function update(p: Snapshot) {
@@ -53,8 +55,20 @@ export function ProjectTabs() {
     return () => { cancelled = true; };
   }, [retry]);
 
+  function revealWorkspace() {
+    requestAnimationFrame(() => {
+      workspace.current?.focus({ preventScroll: true });
+      workspace.current?.scrollIntoView({ block: "start" });
+    });
+  }
+
   async function select(id: string) {
-    if (loading || locked || id === project?.id) return;
+    if (loading || locked) return;
+    if (id === project?.id || (!id && !project)) {
+      setCreating(!id);
+      revealWorkspace();
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -64,6 +78,8 @@ export function ProjectTabs() {
       const saved = await read("/api/projects/" + target + "/state", !!id);
       if (id) update(saved);
       else setProject(null);
+      setCreating(!id);
+      revealWorkspace();
     } catch {
       setError("Couldn’t switch projects. Check your connection.");
     } finally {
@@ -76,7 +92,7 @@ export function ProjectTabs() {
     <section aria-label="Project workspace" className="border-t border-slate-200 px-4 py-5 sm:px-14">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-xl font-semibold">Projects</h2>
+          <h2 className="text-xl font-semibold">My projects</h2>
           <a href="/account" target="_blank" rel="noopener"
             className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-blue-700 underline-offset-4 hover:underline">
             Account &amp; plan
@@ -86,10 +102,10 @@ export function ProjectTabs() {
             </svg>
           </a>
         </div>
-        <button onClick={() => select("")} disabled={!project || loading || locked}
+        {tabs.length > 0 && <button onClick={() => select("")} disabled={loading || locked}
           className="min-h-11 rounded-xl bg-blue-700 px-4 text-sm font-semibold text-white shadow-sm disabled:bg-blue-100 disabled:text-blue-800">
           + New Project
-        </button>
+        </button>}
       </div>
       {tabs.length > 0 && <ProjectCarousel tabs={tabs} active={project?.id}
         disabled={loading || locked} select={select} />}
@@ -97,6 +113,8 @@ export function ProjectTabs() {
         setError(""); setLoading(true); setRetry(n => n + 1);
       }}>Reload</button></p>}
       {loading && !tabs.length && <p role="status">Loading…</p>}
+      {!loading && !error && !tabs.length && !creating && <EmptyProjects create={() => select("")} />}
+      <div ref={workspace} tabIndex={-1} className="scroll-mt-4 focus:outline-none">
       {project ? (
         <fieldset disabled={loading} className="mt-1 min-w-0 space-y-4 wrap-anywhere">
           <SeedScreen key={project.id} project={project} flush={flush} lock={setLocked}
@@ -105,7 +123,8 @@ export function ProjectTabs() {
             <p className="whitespace-pre-wrap text-slate-700">{summary.slice(0, 320).join("")}{summary.length > 320 && "…"}</p>
           </SeedScreen>
         </fieldset>
-      ) : !loading && !error && <BlueprintInput onCreate={created => void select(created.id)} />}
+      ) : creating && !loading && !error && <BlueprintInput onCreate={created => void select(created.id)} />}
+      </div>
     </section>
   );
 }
