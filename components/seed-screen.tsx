@@ -7,7 +7,7 @@ import { copyText } from "@/lib/clipboard";
 
 import { useResume, type Workspace } from "./use-resume";
 
-export function SeedScreen(props: Workspace & { children: ReactNode }) {
+export function SeedScreen(props: Workspace & { children: ReactNode; autoStart?: boolean }) {
   const resume = useResume(props);
   const { state, step, perform, saving, message, busy: operation } = resume;
   const busy = operation === "seed";
@@ -18,6 +18,14 @@ export function SeedScreen(props: Workspace & { children: ReactNode }) {
   const [notice, setNotice] = useState("");
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  // Only a newly created project may start automatically. Reopens and failures stay manual.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!props.autoStart || started.current || content || step || state.generation_status !== "idle") return;
+    started.current = true;
+    void perform("seed");
+  }, [props.autoStart, content, step, state.generation_status, perform]);
+
   const generate = () => perform("seed");
   const openMilestone = () => prompt ? perform(undefined, "milestone", 1) : perform("first");
 

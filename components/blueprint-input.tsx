@@ -1,87 +1,124 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import type { Project } from "./project-tabs";
+import styles from "./blueprint-input.module.css";
 
-export function BlueprintInput({ onCreate }: { onCreate: (project: Project) => void }) {
+const limit = 20_000;
+const tooLong = "Master Blueprint exceeds 20,000 characters.";
+const length = (s: string) => Array.from(s).length;
+
+type Props = {
+  onCreate: (project: Project) => Promise<void>;
+  onBack: () => void;
+};
+
+export function BlueprintInput({ onCreate, onBack }: Props) {
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [error, setError] = useState("");
+  const [fileError, setFileError] = useState("");
+  const [saved, setSaved] = useState<Project | null>(null);
   const [busy, setBusy] = useState<"read" | "save" | null>(null);
-  const count = Array.from(text).length;
-  const limit = "Your blueprint exceeds 20,000 characters.";
-  const field = "mt-2 block w-full rounded-xl border border-slate-300 bg-white p-3 text-base font-normal focus:outline-blue-600";
+  const running = useRef(false);
+  const count = length(text);
+  const over = count > limit;
+  const invalidTitle = length(title.trim()) > 120 || title.includes("\0");
+  const invalid = !title.trim() || invalidTitle || !text.trim() || text.includes("\0") || over || !!fileError;
 
-  function read(file: File) {
+  async function read(file: File) {
+    if (running.current || saved) return;
     setError("");
-    if (!/\.(txt|md)$/i.test(file.name)) return setError("Choose a .txt or .md file.");
-    if (file.size > 80003) return setError(limit);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const value = String(reader.result);
-      if (Array.from(value).length > 20000) setError(limit);
-      else if (!value.trim() || value.includes("\0")) setError("Choose a nonempty text file.");
-      else setText(value);
-    };
-    reader.onerror = () => setError("Couldn’t read that file. Try pasting its text.");
-    reader.onloadend = () => setBusy(null);
+    setFileError("");
+    if (!/\.(txt|md)$/i.test(file.name)) return setFileError("Choose a TXT or Markdown (.md) file.");
+    if (file.size > 80003) return setFileError(tooLong);
+    running.current = true;
     setBusy("read");
-    reader.readAsText(file);
+    try {
+      const value = (await file.text()).replace(/\r\n?/g, "\n");
+      if (length(value) > limit) return setFileError(tooLong);
+      if (!value.trim() || value.includes("\0")) return setFileError("Choose a nonempty text file.");
+      if (text && !window.confirm("Replace the current Master Blueprint with the imported file?")) return;
+      setText(value);
+    } catch {
+      setFileError("Couldn’t read this file. Try another file or paste its text.");
+    } finally {
+      running.current = false;
+      setBusy(null);
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
-    if (!title.trim() || Array.from(title).length > 120) return setError("Enter a title of 1 to 120 characters.");
-    if (!text.trim()) return setError("Enter your master blueprint.");
-    if (count > 20000) return setError(limit);
+    if (running.current || invalid) return;
+    running.current = true;
     setBusy("save");
     setError("");
+    let created = saved;
     try {
-      const response = await fetch("/api/projects", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, blueprint: text }),
-      });
-      const result = await response.json();
-      if (response.ok && result.ok) onCreate(result.data);
-      else setError(result.error?.message || "Couldn’t save this project.");
+      if (!created) {
+        const response = await fetch("/api/projects", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: title.trim(), blueprint: text }),
+        });
+        const result = await response.json();
+        if (!response.ok || !result.ok || !result.data?.id) {
+          setError(result.error?.message || "Couldn’t create this project. Please try again.");
+          return;
+        }
+        created = result.data as Project;
+        setSaved(created);
+      }
+      await onCreate(created);
     } catch {
-      setError("Connection interrupted. Check your project list before retrying.");
+      setError(created ? "Project saved. Retry opening its Seed Contract."
+        : "Connection interrupted. Check My projects before retrying.");
     } finally {
+      running.current = false;
       setBusy(null);
     }
   }
 
   return (
-    <form onSubmit={submit} className="mt-7">
-      <fieldset disabled={!!busy} className="min-w-0 space-y-5">
-        <label className="block text-sm font-semibold">Project Title
-          <input className={field} value={title} placeholder="Name your project"
-            onChange={e => { setTitle(e.target.value); setError(""); }} />
-        </label>
-        <label className="block text-sm font-semibold">Master Blueprint
-          <textarea rows={8} className={field} value={text} placeholder="Paste your blueprint here…"
-            onChange={e => { setText(e.target.value); setError(""); }} />
-        </label>
-        <div className="flex flex-wrap-reverse items-center justify-between gap-3 text-sm">
-          <label className="relative cursor-pointer rounded-xl bg-blue-50 px-4 py-3 font-semibold text-blue-800 focus-within:ring-2">
-            Import .txt or .md
-            <input type="file" accept=".txt,.md" className="absolute inset-0 w-full cursor-pointer opacity-0"
-              onChange={e => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (file) read(file);
-              }} />
+    <form className={styles.editor + " surface-porcelain"} onSubmit={submit} aria-busy={!!busy}>
+      <button type="button" className={styles.back} onClick={onBack} disabled={!!busy}>‹ My projects</button>
+      <fieldset disabled={!!busy || !!saved}>
+        <label htmlFor="project-title">Project title</label>
+        <input id="project-title" required value={title} placeholder="Name your project"
+          aria-invalid={invalidTitle} onChange={e => { setTitle(e.target.value); setError(""); }} />
+        {invalidTitle && <p role="alert">Enter a valid title of up to 120 characters.</p>}
+        <label htmlFor="master-blueprint">Master Blueprint</label>
+        <textarea id="master-blueprint" required rows={10} value={text}
+          aria-describedby="blueprint-count" aria-invalid={over || text.includes("\0")}
+          placeholder="Describe what you’re building, who it’s for, and how it should work."
+          onChange={e => { setText(e.target.value); setFileError(""); setError(""); }} />
+        <div className={styles.tools}>
+          <label className={styles.importFile}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 16V3m-5 5 5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4" />
+            </svg>
+            {busy === "read" ? "Reading…" : "Import .txt or .md"}
+            <input type="file" accept=".txt,.md" onChange={e => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void read(file);
+            }} />
           </label>
-          <span className={count > 20000 ? "text-red-700" : "text-slate-600"}>
+          <output id="blueprint-count" data-level={over ? "error" : count >= 18000 ? "warn" : "normal"}>
             {count.toLocaleString("en-US")} / 20,000
-          </span>
+          </output>
         </div>
-        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-        <button className="min-h-12 w-full rounded-xl bg-blue-700 font-semibold text-white hover:bg-blue-800 disabled:opacity-60">
-          {busy === "read" ? "Reading…" : busy ? "Saving…" : "Create Prompts"}
-        </button>
+        {over && <p role="alert">Remove {(count - limit).toLocaleString("en-US")} excess characters.</p>}
+        {text.includes("\0") && <p role="alert">Remove invalid characters from your blueprint.</p>}
+        {fileError && <p role="alert">{fileError} {text && <button type="button"
+          className={styles.back} onClick={() => setFileError("")}>Keep current blueprint</button>}</p>}
       </fieldset>
+      {error && <p role="alert">{error}</p>}
+      <button className={styles.create + " btn-gloss-primary"} type="submit" disabled={!!busy || invalid}>
+        {busy === "save" ? saved ? "Opening Seed Contract…" : "Creating project…" :
+          saved ? "Open Seed Contract" : "Create project"}
+      </button>
     </form>
   );
 }
