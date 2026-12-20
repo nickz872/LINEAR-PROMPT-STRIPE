@@ -1,3 +1,4 @@
+import { begin, conflict } from "@/lib/resume-server";
 import { apiSuccess } from "@/lib/api-response";
 import { createClient } from "@/lib/supabase/server";
 import { AnthropicError } from "@/lib/anthropic";
@@ -8,6 +9,7 @@ const fail = (status: number, message: string) =>
   Response.json({ ok: false, error: { code: "FEEDBACK_" + status, message } }, { status });
 
 export async function feedback(request: Request, action: "extract" | "advance") {
+  let lease: Awaited<ReturnType<typeof begin>> = null;
   try {
     const db = await createClient();
     const { data: { user }, error: authError } = await db.auth.getUser();
@@ -38,13 +40,14 @@ export async function feedback(request: Request, action: "extract" | "advance") 
     if (promptError) throw promptError;
     if (!previous) return fail(400, "Generate the active milestone first.");
 
-    const args = { p_project: project.id, p_step: milestone, p_previous: previous.content };
     const stale = () => fail(409, "This checkpoint changed. Return to your pasted response and extract again.");
     if (action === "extract") {
+      lease = await begin(db, user.id, project.id, action, milestone, body.stateVersion, answer);
+      if (!lease) return conflict();
       const tasks = await extractTasks(answer);
-      const { data: token, error } = await db.rpc("m6_extract", { ...args, p_answer: answer, p_items: tasks });
-      if (error) throw error;
-      return token ? apiSuccess({ tasks, revision: token }) : stale();
+      await lease.finish({ answer, items: tasks, previous: previous.content });
+      const { data: saved } = await db.from("codex_responses").select("revision").match(key).single();
+      return saved ? apiSuccess({ tasks, revision: saved.revision }) : stale();
     }
 
     const [response, checklist, seed] = await Promise.all([
@@ -60,17 +63,18 @@ export async function feedback(request: Request, action: "extract" | "advance") 
       if (saved.error || !saved.data) throw new Error();
       return apiSuccess({ projectId, milestone: milestone + 1, content: saved.data.content });
     }
+    lease = await begin(db, user.id, project.id, action, milestone, body.stateVersion);
+    if (!lease) return conflict();
+    const { manual = [], notes } = lease.work;
     const { content, summary } = await nextPrompt({
       step: milestone, blueprint: project.blueprint, seed: seed.data.content,
       previous: previous.content, summary: previous.architecture_summary ?? "",
-      answer: response.data.content, tasks: checklist.data.items,
+      answer: response.data.content, tasks: [...checklist.data.items, ...manual.map(item => item.text)], notes,
     });
-    const { data: saved, error } = await db.rpc("m6_advance", {
-      ...args, p_revision: revision, p_content: content, p_summary: summary,
-    });
-    if (error) throw error;
-    return saved ? apiSuccess({ projectId, milestone: milestone + 1, content }) : stale();
+    await lease.finish({ revision, previous: previous.content, content, summary });
+    return apiSuccess({ projectId, milestone: milestone + 1, content });
   } catch (error) {
+    await lease?.fail();
     if (error instanceof AnthropicError) return fail(502, "Claude couldn’t finish the request. Your response is still here. Try again.");
     return fail(500, "Couldn’t load or save this checkpoint. Please try again.");
   }

@@ -5,97 +5,21 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { GenerationSpinner } from "./generation-spinner";
 import { copyText } from "@/lib/clipboard";
 
-type Props = { title: string; children: ReactNode; projectId: string; initialContent?: string | null };
+import { useResume, type Workspace } from "./use-resume";
 
-export function SeedScreen({ title, children, projectId, initialContent }: Props) {
-  const [content, setContent] = useState(initialContent ?? "");
-  const [prompt, setPrompt] = useState("");
-  const [viewing, setViewing] = useState(false);
-  const [generating, setGenerating] = useState(false);
-  const [busy, setBusy] = useState(false);
+export function SeedScreen(props: Workspace & { children: ReactNode }) {
+  const resume = useResume(props);
+  const { state, step, perform, saving, message, busy: operation } = resume;
+  const busy = operation === "seed";
+  const generating = operation === "first";
+  const content = state.prompts.find(p => p.milestone === 0)?.content ?? "";
+  const prompt = state.prompts.find(p => p.milestone === 1)?.content;
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  async function generate() {
-    if (busy || generating) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    setCopied(false);
-    try {
-      const response = await fetch("/api/seed", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId }),
-      });
-      if (!response.ok) {
-        const messages: Record<number, string> = {
-          400: "Check your project and blueprint, then try again.",
-          401: "Please sign in again to generate a contract.",
-          404: "This project is unavailable. Select a different project.",
-          502: "The generator couldn’t complete the contract. Please try again later.",
-        };
-        setError(messages[response.status] ?? "Couldn’t save the contract. Please try again.");
-        return;
-      }
-      const result = await response.json();
-      if (!result.ok || result.data?.projectId !== projectId || !result.data.content) {
-        setError("Couldn’t load the contract. Reopen the project.");
-        return;
-      }
-      setContent(result.data.content);
-      setPrompt("");
-    } catch {
-      setError("Connection interrupted. Reopen the project to check whether the contract was saved.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function openMilestone() {
-    if (busy || generating) return;
-    setError("");
-    setNotice("");
-    setCopied(false);
-    if (prompt) {
-      setViewing(true);
-      return;
-    }
-    setGenerating(true);
-    try {
-      const response = await fetch("/api/milestone", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId, milestone: 1 }),
-      });
-      if (!response.ok) {
-        const messages: Record<number, string> = {
-          400: "Check your project and generate the Seed Contract first.",
-          401: "Please sign in again to generate Milestone #1.",
-          404: "Project unavailable. Select another project.",
-          502: "The generator couldn’t complete Milestone #1. Please try again later.",
-        };
-        setError(messages[response.status] ?? "Couldn’t save Milestone #1. Please try again.");
-        return;
-      }
-      const result = await response.json();
-      const data = result?.data;
-      if (!result?.ok || data?.projectId !== projectId || data.milestone !== 1 ||
-          typeof data.content !== "string" || !data.content.trim()) {
-        setError("Couldn’t read the generated prompt. Try again.");
-        return;
-      }
-      setPrompt(data.content);
-      setViewing(true);
-    } catch {
-      setError("Connection interrupted. Please try again.");
-    } finally {
-      setGenerating(false);
-    }
-  }
+  const generate = () => perform("seed");
+  const openMilestone = () => prompt ? perform(undefined, "milestone", 1) : perform("first");
 
   function copy() {
     const pending = copyText(content);
@@ -111,13 +35,24 @@ export function SeedScreen({ title, children, projectId, initialContent }: Props
 
   return (
     <>
-    {prompt && (
-      <div hidden={!viewing}>
-        <MilestoneScreen projectId={projectId} title={title} milestone={1} content={prompt} onPrevious={() => setViewing(false)} />
+    <fieldset disabled={resume.moving || state.generation_status === "generating"} className="min-w-0 space-y-4">
+    <div className="flex items-center justify-between text-xs text-slate-600">
+      <span>{state.status} · {state.engineering_declaration_version}</span>
+      {saving.startsWith("Unsaved") ?
+        <button className="min-h-11 text-red-800 underline" onClick={() => void resume.save()}>{saving}</button>
+        : <span role="status">{saving}</span>}
+    </div>
+    {message && <p role="alert" className="text-red-800">{message}</p>}
+    {state.generation_status === "failed" && state.generation_action && (state.generation_action === "advance" ? state.current_screen === "tasks" : state.generation_action === "extract" ? state.current_screen === "paste" : !step) && (
+      <div role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">
+        {state.last_error}
+        <button disabled={!!operation} className="ml-2 min-h-11 font-semibold underline"
+          onClick={() => perform(state.generation_action!)}>Retry</button>
       </div>
     )}
-    <div hidden={viewing} className="space-y-4">
-    {children}
+    {step ? <MilestoneScreen key={step} resume={resume} /> : (
+    <div className="space-y-4">
+    {props.children}
     <section className="mt-6 space-y-4 border-t border-slate-200 pt-6" aria-label="Seed prompt">
       <h4 className="text-xl font-semibold">Seed Contract</h4>
       {content ? (
@@ -148,10 +83,11 @@ export function SeedScreen({ title, children, projectId, initialContent }: Props
       {(busy || generating) && (
         <GenerationSpinner label={generating ? "Claude is writing Milestone #1…" : "Claude is writing your seed contract…"} />
       )}
-      {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">{error}</p>}
+
       {notice && <p role="status" className="text-sm text-blue-900">{notice}</p>}
     </section>
-    </div>
+    </div>)}
+    </fieldset>
     </>
   );
 }

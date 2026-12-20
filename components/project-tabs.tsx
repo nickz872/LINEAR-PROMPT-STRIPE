@@ -3,58 +3,74 @@
 import { useEffect, useRef, useState } from "react";
 import { SeedScreen } from "./seed-screen";
 import { BlueprintInput } from "./blueprint-input";
+import type { Snapshot, Tab } from "@/lib/resume";
 
-type Tab = { id: string; title: string };
-export type Project = Tab & { blueprint: string; seedContent?: string | null; current_milestone: number; current_screen: string };
+export type Project = { id: string; title: string; blueprint: string; current_milestone: number; current_screen: string };
+
+async function read(path: string, select?: boolean) {
+  const response = await fetch(path, select === undefined ? { cache: "no-store" } : {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ select }),
+  });
+  const result = await response.json();
+  if (!response.ok || !result.ok) throw new Error();
+  return result.data;
+}
 
 export function ProjectTabs() {
   const [tabs, setTabs] = useState<Tab[]>([]);
-  const [project, setProject] = useState<Project | null>(null);
-  const [active, setActive] = useState("");
+  const [project, setProject] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [attempt, setAttempt] = useState(0);
+  const [locked, setLocked] = useState(false);
+  const [retry, setRetry] = useState(0);
   const bar = useRef<HTMLDivElement>(null);
+  const flush = useRef<() => Promise<boolean>>(async () => true);
+
+  function update(p: Snapshot) {
+    setProject(p);
+    setTabs(previous => [p, ...previous.filter(t => t.id !== p.id)]);
+  }
 
   useEffect(() => {
-    const controller = new AbortController();
+    let cancelled = false;
     async function load() {
       try {
-        const response = await fetch("/api/projects" + (active ? "/" + active : ""), {
-          cache: "no-store", signal: controller.signal,
-        });
-        const result = await response.json();
-        if (controller.signal.aborted) return;
-        if (!response.ok || !result.ok) {
-          setError(response.status === 401 ? "Please sign in again." : "Couldn’t load your project data.");
-        } else if (active) setProject(result.data);
-        else setTabs(result.data);
+        const { tabs, active } = await read("/api/projects/resume");
+        const saved = active ? await read("/api/projects/" + active + "/state") : null;
+        if (cancelled) return;
+        setTabs(tabs);
+        if (saved) update(saved);
+        else setProject(null);
       } catch {
-        if (!controller.signal.aborted) setError("Couldn’t connect. Please try again.");
+        if (!cancelled) setError("Couldn’t load your projects.");
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
     void load();
-    return () => controller.abort();
-  }, [active, attempt]);
+    return () => { cancelled = true; };
+  }, [retry]);
 
-  function select(id: string) {
-    setError("");
+  async function select(id: string) {
+    if (loading || locked || id === project?.id) return;
     setLoading(true);
-    setProject(null);
-    setActive(id);
-    setAttempt(n => n + 1);
+    setError("");
+    try {
+      if (project && !(await flush.current())) return;
+      const target = id || project?.id;
+      if (!target) return;
+      const saved = await read("/api/projects/" + target + "/state", !!id);
+      if (id) update(saved);
+      else setProject(null);
+      if (bar.current) bar.current.scrollLeft = 0;
+    } catch {
+      setError("Couldn’t switch projects. Check your connection.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   const summary = Array.from(project?.blueprint ?? "");
-  const details = project && (
-    <>
-      <h3 className="text-2xl font-semibold">{project.title}</h3>
-      <p className="text-sm text-slate-600">Milestone {project.current_milestone} · Screen: {project.current_screen}</p>
-      <p className="whitespace-pre-wrap text-slate-700">{summary.slice(0, 320).join("")}{summary.length > 320 && "…"}</p>
-    </>
-  );
   return (
     <section aria-label="Project workspace" className="border-t border-slate-200 px-5 py-7 sm:px-14">
       <div className="mb-4 flex items-center justify-between gap-3">
@@ -62,42 +78,35 @@ export function ProjectTabs() {
         <span className="text-xs text-slate-500">Credits —</span>
       </div>
       <div className="flex items-center gap-2">
-        <button onClick={() => select("")} disabled={!active && !error}
+        <button onClick={() => select("")} disabled={!project || loading || locked}
           className="min-h-11 shrink-0 rounded-xl bg-blue-700 px-3 text-sm font-semibold text-white">
           + New Project
         </button>
         <div ref={bar} className="flex min-w-0 gap-2 overflow-x-auto overscroll-x-contain py-1">
           {tabs.map(tab => (
-            <button key={tab.id} aria-pressed={active === tab.id} title={tab.title}
-              onClick={event => {
-                event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
-                select(tab.id);
-              }}
-              className="min-h-11 max-w-48 shrink-0 truncate rounded-xl bg-slate-100 px-4 text-sm font-medium aria-pressed:bg-blue-100 aria-pressed:text-blue-900">
-              {tab.title}
+            <button key={tab.id} aria-pressed={project?.id === tab.id} title={tab.title}
+              disabled={loading || locked} onClick={() => select(tab.id)}
+              className="min-h-11 max-w-56 shrink-0 rounded-xl bg-slate-100 px-4 py-2 text-left text-sm font-medium aria-pressed:bg-blue-100 aria-pressed:text-blue-900">
+              <span className="block truncate">{tab.title}</span>
+              <span className="rounded-lg bg-white/80 px-1 text-xs">{tab.current_milestone ? "M" + tab.current_milestone : "Seed"} · {tab.status}</span>
+              <time className="block text-xs text-slate-600" dateTime={tab.updated_at}>{tab.updated_at && new Date(tab.updated_at).toLocaleString()}</time>
             </button>
           ))}
         </div>
       </div>
-      {error ? (
-        <p role="alert" className="mt-6 text-red-800">{error} <button className="underline" onClick={() => select(active)}>Retry</button></p>
-      ) : loading ? <p role="status" className="mt-6">Loading…</p> : project ? (
-        <article className="mt-7 space-y-4 wrap-anywhere">
-          {project.current_milestone === 0 && project.current_screen === "seed" ? (
-            <SeedScreen key={project.id} projectId={project.id} title={project.title} initialContent={project.seedContent}>
-              {details}
-            </SeedScreen>
-          ) : details}
-        </article>
-      ) : (
-        <BlueprintInput onCreate={created => {
-          setTabs(previous => [{ id: created.id, title: created.title }, ...previous]);
-          setLoading(true);
-          setProject(created);
-          setActive(created.id);
-          if (bar.current) bar.current.scrollLeft = 0;
-        }} />
-      )}
+      {error && <p role="alert" className="mt-6 text-red-800">{error} <button className="underline" onClick={() => {
+        setError(""); setLoading(true); setRetry(n => n + 1);
+      }}>Reload</button></p>}
+      {loading && <p role="status">Loading…</p>}
+      {project ? (
+        <fieldset disabled={loading} className="mt-7 min-w-0 space-y-4 wrap-anywhere">
+          <SeedScreen key={project.id} project={project} flush={flush} lock={setLocked}
+            onLoad={update} onSave={changes => setTabs(old => old.map(t => t.id === project.id ? { ...t, ...changes } : t))}>
+            <h3 className="text-2xl font-semibold">{project.title}</h3>
+            <p className="whitespace-pre-wrap text-slate-700">{summary.slice(0, 320).join("")}{summary.length > 320 && "…"}</p>
+          </SeedScreen>
+        </fieldset>
+      ) : !loading && !error && <BlueprintInput onCreate={created => void select(created.id)} />}
     </section>
   );
 }

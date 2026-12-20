@@ -39,6 +39,7 @@ type Context = {
   summary: string;
   answer: string;
   tasks: string[];
+  notes?: string;
 };
 
 export async function nextPrompt(context: Context) {
@@ -58,6 +59,7 @@ Return a single JSON object without commentary. Required keys: goal, deliverable
       field("blueprint", context.blueprint), field("seed_prompt", context.seed),
       field("architecture_summary", context.summary), field("previous_prompt", context.previous),
       field("codex_response", context.answer), field("completed_tasks", JSON.stringify(context.tasks)),
+      ...(context.notes ? [field("implementation_notes", context.notes)] : []),
       "<checkpoint_cleared>true</checkpoint_cleared>",
     ].join("\n"), undefined, "next_milestone_generation",
   );

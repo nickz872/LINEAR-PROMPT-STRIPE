@@ -1,3 +1,4 @@
+import { begin, conflict } from "@/lib/resume-server";
 import { apiError, apiSuccess } from "@/lib/api-response";
 import { createClient } from "@/lib/supabase/server";
 import { AnthropicError, generateText } from "@/lib/anthropic";
@@ -6,6 +7,7 @@ import { assembleSeed, seedSystemPrompt, wrapBlueprint } from "@/lib/prompts/see
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
+  let lease: Awaited<ReturnType<typeof begin>> = null;
   try {
     const db = await createClient();
     const { data: { user }, error: authError } = await db.auth.getUser();
@@ -24,18 +26,18 @@ export async function POST(request: Request) {
       return apiError(400, "INVALID_BLUEPRINT", "Enter a blueprint of 1 to 20,000 characters.");
     }
 
+    lease = await begin(db, user.id, project.id, "seed", 0, body.stateVersion);
+    if (!lease) return conflict();
     const draft = await generateText(seedSystemPrompt, wrapBlueprint(project.blueprint));
     const content = assembleSeed(draft);
     if (!content) {
       console.warn("Seed draft failed roadmap validation");
       throw new AnthropicError();
     }
-    const { error: saveError } = await db.from("prompts").upsert({
-      project_id: project.id, user_id: user.id, milestone: 0, content, architecture_summary: null,
-    }, { onConflict: "project_id,milestone" });
-    if (saveError) return apiError(500, "SEED_SAVE_FAILED");
+    await lease.finish({ content, summary: null });
     return apiSuccess({ projectId: project.id, milestone: 0, content });
   } catch (error) {
+    await lease?.fail();
     if (error instanceof AnthropicError) return apiError(502, "SEED_UNAVAILABLE");
     return apiError(500, "SEED_FAILED");
   }

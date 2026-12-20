@@ -1,3 +1,4 @@
+import { begin, conflict } from "@/lib/resume-server";
 import { apiError, apiSuccess } from "@/lib/api-response";
 import { createClient } from "@/lib/supabase/server";
 import { AnthropicError, generateText } from "@/lib/anthropic";
@@ -6,6 +7,7 @@ import { assembleMilestone, milestoneInput, milestoneSystemPrompt } from "@/lib/
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
+  let lease: Awaited<ReturnType<typeof begin>> = null;
   try {
     const db = await createClient();
     const { data: { user }, error: authError } = await db.auth.getUser();
@@ -37,22 +39,18 @@ export async function POST(request: Request) {
       return apiError(400, "SEED_REQUIRED", "Generate the Seed Contract first.");
     }
 
+    lease = await begin(db, user.id, project.id, "first", 0, body.stateVersion);
+    if (!lease) return conflict();
     const draft = await generateText(milestoneSystemPrompt, milestoneInput(project.blueprint, seed.content), undefined, "milestone_generation");
     if (!/\bGoal\b[\s\S]+Required Deliverables[\s\S]+Out[- ]of[- ]Bounds[\s\S]+Verification Test[\s\S]+\w/i.test(draft)) {
       console.warn("Milestone 1 draft missing required sections");
       throw new AnthropicError();
     }
     const content = assembleMilestone(draft);
-    const { error: saveError } = await db.from("prompts").upsert({
-      project_id: project.id,
-      user_id: user.id,
-      milestone: 1,
-      content,
-      architecture_summary: "Milestone 1 generated: initial setup and foundation.",
-    }, { onConflict: "project_id,milestone" });
-    if (saveError) return apiError(500, "MILESTONE_SAVE_FAILED");
+    await lease.finish({ content, summary: "Milestone 1 generated: initial setup and foundation." });
     return apiSuccess({ projectId: project.id, milestone: 1, content });
   } catch (error) {
+    await lease?.fail();
     if (error instanceof AnthropicError) {
       return apiError(502, "MILESTONE_UNAVAILABLE", "Could not generate Milestone #1. Please try again later.");
     }
