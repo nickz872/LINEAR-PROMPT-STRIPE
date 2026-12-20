@@ -7,9 +7,9 @@ export class AnthropicError extends Error {
   }
 }
 
-function guidance(outputLimit: number) {
+function guidance(outputLimit: number, target: string) {
   return `We value your creativity and independent engineering judgment. Optimize resource use while protecting quality.
-Aim for approximately 2,000 output tokens. Use fewer for simple work and up to ${outputLimit} when complexity, correctness, security or clarity requires it. This is a guideline, not a quota.
+Aim for approximately ${target} output tokens. Use fewer for simple work and up to ${outputLimit} when complexity, correctness, security or clarity requires it. This is a guideline, not a quota.
 Choose creative solutions within the requested scope. Avoid repetition. Preserve every required detail, the exact output format and the milestone boundaries.`;
 }
 
@@ -21,7 +21,7 @@ export async function generateText(system: string, input: string, maxTokens?: nu
   const nextMilestone = event === "next_milestone_generation";
   const outputLimit = nextMilestone ? 8000 : 5000;
   const requestBudgetMs = nextMilestone ? 90_000 : 50_000;
-  const instructions = event === "task_extraction" ? system : `${guidance(outputLimit)}\n\n${system}`;
+  const instructions = event === "task_extraction" ? system : `${guidance(outputLimit, nextMilestone ? "4,000" : "2,000")}\n\n${system}`;
   // Share one budget across retries to leave time for auth and database writes.
   const deadline = Date.now() + requestBudgetMs;
   for (let attempt = 1; attempt <= 2; attempt++) {
