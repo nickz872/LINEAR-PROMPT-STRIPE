@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { GenerationSpinner } from "./generation-spinner";
 import { copyText } from "@/lib/clipboard";
 
+import { blockedBy, verified } from "./milestone-carousel";
 import type { useResume } from "./use-resume";
 
 const secondary = "min-h-12 rounded-xl border border-blue-200 px-2 text-sm font-semibold text-blue-800 disabled:opacity-50";
@@ -20,7 +21,7 @@ export function MilestoneScreen({ resume }: { resume: ReturnType<typeof useResum
   const checked = work.checked ?? [];
   const extra = work.manual ?? [];
   const frozen = !!work.verifiedAt || !!checkpoint?.completed || step < latest;
-  const finished = state.current_screen === "complete";
+  const finished = verified(state, step);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
@@ -28,7 +29,7 @@ export function MilestoneScreen({ resume }: { resume: ReturnType<typeof useResum
   const count = Array.from(answer).length;
 
   useEffect(() => {
-    heading.current?.focus();
+    heading.current?.focus({ preventScroll: true });
     setCopied(false);
     return () => window.clearTimeout(timer.current);
   }, [screen, step]);
@@ -40,7 +41,6 @@ export function MilestoneScreen({ resume }: { resume: ReturnType<typeof useResum
     pending.then(success => {
       setCopied(success);
       if (!success) return setError("Select the prompt and copy it manually.");
-      if (step === 10) void perform(undefined, "complete");
       timer.current = window.setTimeout(() => setCopied(false), 2000);
     });
   }
@@ -49,11 +49,13 @@ export function MilestoneScreen({ resume }: { resume: ReturnType<typeof useResum
     setError("");
     const next = step + direction;
     if (next === 0) return perform(undefined, "seed", 0);
+    if (next <= latest && blockedBy(state, next)) return;
     if (next <= latest) return perform(undefined, "milestone", next);
     return perform(undefined, checkpoint && work.draft === undefined ? "tasks" : "paste");
   }
 
   function submit() {
+    if (screen === "tasks" && (!finished || step >= 10)) return;
     if (screen === "paste" && (!answer.trim() || count > 30000)) {
       setError("Paste a Codex response of 1 to 30,000 characters.");
       return;
@@ -65,7 +67,7 @@ export function MilestoneScreen({ resume }: { resume: ReturnType<typeof useResum
   return (
     <section className="space-y-4" aria-busy={!!busy} aria-label="Milestone workspace">
       <span className="inline-flex rounded-full bg-blue-50 px-3 py-1.5 text-sm font-semibold text-blue-800">
-        {step === 10 ? "Milestone 10 of 10 (Production Ready)" : `Milestone #${step} of 10`}
+        {step === 10 ? "Milestone 10 of 10" : `Milestone #${step} of 10`}
       </span>
       <h3 ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none">
         {screen === "tasks" ? "Tasks to complete" : screen === "paste" ? "Paste Codex’s response" : title}
@@ -82,7 +84,7 @@ export function MilestoneScreen({ resume }: { resume: ReturnType<typeof useResum
             <button type="button" disabled={!!busy} onClick={() => navigate(-1)} className={secondary}>Previous</button>
             <button type="button" onClick={copy} aria-live="polite" className={primary}>{copied ? "Copied!" : "Copy"}</button>
             {step < 10 ? (
-              <button type="button" className={secondary} disabled={!!busy} onClick={() => navigate(1)}>Next</button>
+              <button type="button" className={secondary} disabled={!!busy || (step < latest && !!blockedBy(state, step + 1))} onClick={() => navigate(1)}>Next</button>
             ) : (
               <span role="status" className="self-center text-center text-sm font-semibold text-emerald-800">
                 {finished ? "Complete · 10 of 10" : "Final prompt"}
@@ -157,7 +159,7 @@ export function MilestoneScreen({ resume }: { resume: ReturnType<typeof useResum
           <div className="flex gap-2">
             <button type="button" className={secondary} disabled={!!busy}
               onClick={() => perform(undefined, frozen ? "milestone" : "paste")}>Back</button>
-            {!checkpoint.completed && step === latest && <button type="button" disabled={!!busy || !!manual.trim()} className={primary + " flex-1"} onClick={submit}>
+            {!checkpoint.completed && step === latest && step < 10 && <button type="button" disabled={!finished || !!busy || !!manual.trim()} className={primary + " flex-1"} onClick={submit}>
               {busy ? `Generating Milestone #${step + 1}…` : "Tasks Completed"}
             </button>}
           </div>

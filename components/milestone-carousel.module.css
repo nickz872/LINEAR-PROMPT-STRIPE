@@ -1,0 +1,78 @@
+.roadmap {
+  --green: #10B981;
+  --blue: #285AD8;
+  padding: clamp(12px, 3vw, 24px);
+  border-radius: 24px;
+  color: #f8fafc;
+  background: radial-gradient(ellipse at top, #123eab, #101c38 80%);
+  box-shadow: 0 12px 28px #101c3826;
+  min-width: 0;
+  scroll-margin-bottom: calc(6rem + env(safe-area-inset-bottom));
+}
+.roadmap header, .controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: .875rem;
+}
+.roadmap h2 { font-size: 1.125rem; font-weight: 650; }
+.roadmap [data-progress=true] { color: #a7f3d0; border-bottom: 2px solid var(--green); }
+.track { margin-top: 12px; height: 5px; border-radius: 8px; background: #ffffff30; }
+.track div { height: 100%; border-radius: inherit; background: var(--green); transition: width .35s; }
+.row { display: grid; grid-template-columns: 44px minmax(0,1fr) 44px; align-items: center; }
+.roadmap button {
+  min-height: 44px;
+  background: #ffffff12;
+  border: 1px solid #ffffff45;
+  border-radius: 16px;
+  font-weight: 600;
+  scroll-margin-bottom: calc(6rem + env(safe-area-inset-bottom));
+}
+.row button { font-size: 1.75rem; line-height: 1; border-radius: 50%; }
+.roadmap button:disabled { opacity: .52; }
+.roadmap button:enabled:hover { background: #ffffff30; }
+.deck {
+  display: grid;
+  place-items: stretch center;
+  overflow: hidden;
+  perspective: 950px;
+  padding: 24px 0;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.card {
+  --accent: var(--blue);
+  grid-area: 1 / 1;
+  width: min(80%, 360px);
+  min-width: 0;
+  border-radius: 20px;
+  padding: 18px 10px;
+  text-align: center;
+  background: linear-gradient(155deg, #2049ae, #101c38 85%);
+  border: 2px solid var(--accent);
+  box-shadow: 0 12px 18px #050e2566, 0 0 15px color-mix(in srgb, var(--accent) 48%, transparent);
+  transition: transform .36s ease-out, opacity .3s;
+}
+.card[data-status=Verified] { --accent: var(--green); background: linear-gradient(155deg,#114950,#101c38); }
+.card[data-status=Locked] { --accent: #435272; background: #101c38; color: #cbd5e1; }
+.badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 24px; padding: 4px 10px; background: var(--accent); font-size: .8rem; font-weight: 650; }
+.card[data-status=Verified] .badge { color: #06261c; }
+.card strong { display: block; font-size: 3.5rem; line-height: 1.35; letter-spacing: -.06em; }
+.card h3 { font-size: 1.1rem; font-weight: 650; overflow-wrap: anywhere; line-height: 1.25; }
+.card small { display: block; margin-top: 8px; color: #cbd5e1; }
+.controls { justify-content: center; }
+.controls button { padding: 0 14px; }
+@media (max-width: 600px) {
+  .row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .deck { grid-area: 1 / 1 / 2 / -1; padding: 16px 0; }
+  .row button { width: 44px; justify-self: center; }
+  .controls p { width: 100%; text-align: center; margin-top: 10px; }
+  .roadmap { margin-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card, .track div { transition: none; }
+}
