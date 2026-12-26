@@ -1,3 +1,4 @@
+import { isAuthConfigured } from "@/lib/supabase/config";
 import { ProjectTabs } from "@/components/project-tabs";
 import { createClient } from "@/lib/supabase/server";
 import { AuthScreen } from "./auth-screen";
@@ -8,6 +9,19 @@ export default async function HomePage({
 }: {
   searchParams: Promise<{ error?: string | string[] }>;
 }) {
+  if (!isAuthConfigured()) {
+    return (
+      <main className="grid min-h-dvh place-items-center px-5 py-12">
+        <section className="w-full max-w-lg rounded-[2rem] bg-white p-10 shadow-xl">
+          <h1 className="text-3xl font-semibold tracking-tight">Linear Prompt Stripe</h1>
+          <p role="status" className="mt-4 text-slate-700">
+            Sign-in is unavailable. This deployment needs a Supabase connection before you can open your projects.
+          </p>
+        </section>
+      </main>
+    );
+  }
+
   const supabase = await createClient({ readOnly: true });
   const {
     data: { user },

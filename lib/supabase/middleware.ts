@@ -1,9 +1,27 @@
+import { isAuthConfigured } from "@/lib/supabase/config";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
   const { pathname } = request.nextUrl;
+
+  if (!isAuthConfigured()) {
+    if (pathname === "/") {
+      response.headers.set("Cache-Control", "private, no-store");
+      return response;
+    }
+    if (pathname === "/auth/callback") {
+      return new NextResponse(null, {
+        status: 303,
+        headers: { Location: "/", "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" },
+      });
+    }
+    return NextResponse.json(
+      { ok: false, error: { code: "AUTH_UNAVAILABLE", message: "Sign-in is temporarily unavailable." } },
+      { status: 503, headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
 
   if (pathname === "/auth/callback") {
     return response;
